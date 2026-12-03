@@ -3,16 +3,14 @@ kind: ContractSet
 metadata:
   name: eval-hub
 spec:
-  # Repository default baseline: the newest commit this repository and
-  # red-hat-data-services/eval-hub share on rhoai-3.6, i.e. the commit the
-  # RHOAI 3.6 release was based on. Taken from
-  #   python3 cmd/release-baseline/release_baseline.py lookup \
-  #     --release 3.6 --repo opendatahub-io/eval-hub
-  # which reads data/release-baselines/3.6.json (generated 2026-11-09).
-  # Release ref rhoai-3.6 was at 27caab0d5c70102de52597e449bcdc73379c5e25.
+  # Repository default baseline: the newest commit that opendatahub-io/eval-hub
+  # main and red-hat-data-services/eval-hub on rhoai-3.7-ea.1 share, i.e. the
+  # commit the RHOAI 3.7 EA1 release was based on. Taken from
+  #   python3 cmd/release-baseline/release_baseline.py resolve \
+  #     --release 3.7-ea.1 --repo opendatahub-io/eval-hub
   # Moving this forward needs approval from someone other than the author.
   baseline:
-    refs: ["e150d67db9ffdf507511f2b8286eae75e11174c5"]
+    refs: ["a4d7016d188df2751236896b4da68da7ef173567"]
 
   contracts:
     # Public API: what the service serves at /openapi.yaml and what its
