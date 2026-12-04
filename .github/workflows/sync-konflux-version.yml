@@ -1,0 +1,104 @@
+name: Sync Konflux build version
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - Dockerfile.konflux
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-konflux-version
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    environment: konflux-sync
+    if: github.repository == 'red-hat-data-services/eval-hub' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Sync both BUILD_NUMBER defaults from VERSION
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          version = Path('VERSION').read_bytes().removesuffix(b'\n')
+          if not re.fullmatch(rb'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?', version):
+              raise SystemExit('VERSION must contain a single version such as 1.1.0')
+
+          dockerfile = Path('Dockerfile.konflux')
+          original = dockerfile.read_bytes()
+          build_number = re.compile(rb'(?m)^([ \t]*(?i:ARG)[ \t]+BUILD_NUMBER=)[^\r\n]*')
+          updated = build_number.sub(lambda match: match[1] + version, original)
+
+          if updated != original:
+              dockerfile.write_bytes(updated)
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  print(f'version={version.decode()}', file=output)
+          else:
+              print('No BUILD_NUMBER defaults needed updating.')
+          PY
+
+      - name: Mint a GitHub App token
+        if: steps.sync.outputs.version != ''
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RHDS_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RHDS_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update the version sync PR
+        if: steps.sync.outputs.version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SYNC_VERSION: ${{ steps.sync.outputs.version }}
+          SYNC_BRANCH: automation/sync-konflux-version
+        run: |
+          set -euo pipefail
+          gh auth setup-git --hostname github.com
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- Dockerfile.konflux
+          git commit --signoff -m "chore(konflux): sync build version to ${SYNC_VERSION}"
+
+          # This branch is owned by the workflow. Rebuild it from main and use
+          # a lease to reject changes made after reading its current head.
+          sync_ref="refs/heads/${SYNC_BRANCH}"
+          previous_sha="$(git ls-remote --refs origin "${sync_ref}" | cut -f1)"
+          git push --force-with-lease="${sync_ref}:${previous_sha}" origin "HEAD:${sync_ref}"
+
+          pr_title="chore(konflux): sync build version to ${SYNC_VERSION}"
+          pr_number="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f base=main \
+            -f head="${GITHUB_REPOSITORY_OWNER}:${SYNC_BRANCH}" --jq '.[0].number // empty')"
+          if [[ -n "${pr_number}" ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" -f title="${pr_title}" --silent
+          else
+            gh pr create --base main --head "${SYNC_BRANCH}" \
+              --title "${pr_title}" \
+              --body 'Sync both `BUILD_NUMBER` defaults in `Dockerfile.konflux` with `VERSION`.'
+          fi
