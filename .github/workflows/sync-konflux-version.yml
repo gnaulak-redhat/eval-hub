@@ -19,6 +19,9 @@ jobs:
   sync:
     environment: konflux-sync
     if: github.repository == 'gnaulak-redhat/eval-hub' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -61,23 +64,11 @@ jobs:
               print('No BUILD_NUMBER defaults needed updating.')
           PY
 
-      - name: Mint a GitHub App token
-        if: steps.sync.outputs.version != ''
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.RHDS_CI_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RHDS_CI_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: write
-
       - name: Open or update the version sync PR
         if: steps.sync.outputs.version != ''
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           SYNC_VERSION: ${{ steps.sync.outputs.version }}
           SYNC_BRANCH: automation/sync-konflux-version
         run: |
