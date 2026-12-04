@@ -18,21 +18,23 @@ concurrency:
 jobs:
   sync:
     environment: konflux-sync
-    if: github.repository == 'red-hat-data-services/eval-hub' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gnaulak-redhat/eval-hub' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Harden the runner (Audit all outbound calls)
+      - &harden-runner
+        name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
           persist-credentials: false
 
-      - name: Sync both BUILD_NUMBER defaults from VERSION
+      - &sync-version
+        name: Sync both BUILD_NUMBER defaults from VERSION
         id: sync
         shell: bash
         run: |
@@ -102,3 +104,19 @@ jobs:
               --title "${pr_title}" \
               --body 'Sync both `BUILD_NUMBER` defaults in `Dockerfile.konflux` with `VERSION`.'
           fi
+
+  validate:
+    if: >-
+      github.repository == 'gnaulak-redhat/eval-hub' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'branch' &&
+      github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *harden-runner
+      - *checkout
+      - *sync-version
+      - name: Show proposed Dockerfile changes
+        if: steps.sync.outputs.version != ''
+        run: git diff -- Dockerfile.konflux
